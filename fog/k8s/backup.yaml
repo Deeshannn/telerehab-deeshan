@@ -1,0 +1,31 @@
+# Every hour: a compressed copy of the database, kept for 14 days. Mount a second disk at this path (Phase 13).
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: backup, namespace: fog }
+spec:
+  schedule: "30 * * * *"
+  timeZone: Asia/Colombo
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: postgres:16-alpine
+              command:
+                - sh
+                - -ec
+                - |
+                  f=/backups/fog-$(date +%Y%m%d-%H%M).dump
+                  pg_dump -Fc "$DATABASE_URL" -f "$f.part"
+                  mv "$f.part" "$f"
+                  find /backups -name 'fog-*.dump' -mtime +14 -delete
+                  ls -l "$f"
+              envFrom: [{ secretRef: { name: fog-secrets } }]
+              volumeMounts: [{ name: backups, mountPath: /backups }]
+          volumes:
+            - name: backups
+              hostPath: { path: /var/backups/telerehab, type: DirectoryOrCreate }

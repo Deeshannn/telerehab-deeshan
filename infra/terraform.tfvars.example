@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars and edit.
+alert_email       = "you@example.com"
+github_repository = "your-github-name/telerehab"
+high_availability = false

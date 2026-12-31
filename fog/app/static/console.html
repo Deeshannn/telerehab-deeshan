@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fog node console</title>
+<style>
+  :root { --ink:#1b2733; --soft:#5a6b7b; --line:#d5dde5; --ok:#0b6e4f; --warn:#8a5a00; --bad:#a32020; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,sans-serif; color:var(--ink); background:#f4f6f8; }
+  header { background:#1b2733; color:#fff; padding:14px 24px; font-size:18px; font-weight:600; }
+  main { padding:20px 24px; display:grid; gap:18px; grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr)); }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px 18px; overflow-x:auto; }
+  h2 { margin:0 0 10px; font-size:17px; }
+  table { border-collapse:collapse; width:100%; }
+  th,td { text-align:left; padding:6px 10px 6px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--soft); font-weight:600; }
+  form { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+  label { display:grid; gap:3px; color:var(--soft); font-size:13px; }
+  input,select,button { font:inherit; padding:7px 10px; border:1px solid #9aa9b7; border-radius:6px; }
+  button { background:#1b2733; color:#fff; border:0; cursor:pointer; }
+  .ok { color:var(--ok); font-weight:600; } .warn { color:var(--warn); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+  .note { background:#fff8e5; border:1px solid #e5cf94; padding:10px; border-radius:6px; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<header>Fog node console <span id="hospital"></span></header>
+<main>
+  <section><h2>Connection to the cloud</h2><div id="cloud"></div></section>
+  <section><h2>Laptops</h2><table id="devices"></table></section>
+  <section><h2>Register a patient</h2>
+    <form id="patientForm">
+      <label>Full name <input name="display_name" required maxlength="80"></label>
+      <label>Phone <input name="phone" maxlength="20"></label>
+      <label>Birth year <input name="birth_year" type="number" min="1900" max="2100" required></label>
+      <label>Affected side <select name="affected_side"><option>left</option><option>right</option><option>both</option></select></label>
+      <button>Register</button>
+    </form><p id="patientResult"></p>
+    <table id="patients"></table></section>
+  <section><h2>Enrol a laptop</h2>
+    <form id="deviceForm">
+      <label>Device ID <input name="device_id" pattern="[a-z0-9\-]{3,40}" placeholder="edge-01" required></label>
+      <label>Where it stands <input name="label" placeholder="Therapy room 1" required></label>
+      <button>Create key</button>
+    </form><p id="deviceResult"></p></section>
+  <section><h2>Connection history</h2><table id="events"></table></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const time = t => t ? new Date(t).toLocaleString() : 'never';
+const cls = s => ({ UP:'ok', ONLINE:'ok', LATE:'warn', NOT_CONFIGURED:'warn', NEVER_SEEN:'warn' }[s] || 'bad');
+function table(id, head, rows) {
+  const line = (cells, tag) => { const tr = document.createElement('tr');
+    for (const c of cells) { const e = document.createElement(tag);
+      if (Array.isArray(c)) { e.textContent = c[0]; e.className = c[1]; } else e.textContent = c ?? '';
+      tr.append(e); } return tr; };
+  $(id).replaceChildren(line(head, 'th'), ...rows.map(r => line(r, 'td')));
+}
+async function refresh() {
+  let s;
+  try { const r = await fetch('/console/api/state'); if (!r.ok) throw 0; s = await r.json(); }
+  catch { $('cloud').textContent = 'The fog node is not answering.'; return; }
+  $('hospital').textContent = '· ' + s.hospital;
+  const n = Object.fromEntries(s.queue.map(q => [q.state, q.n]));
+  const p = document.createElement('p'), b = document.createElement('span');
+  b.className = cls(s.cloud.state); b.textContent = s.cloud.state; p.append(b, ' ' + s.cloud.last_error);
+  const q = document.createElement('p');
+  q.textContent = `Last contact: ${time(s.cloud.last_ok)}. Waiting: ${n.pending || 0}. Sent: ${n.sent || 0}. Rejected: ${n.rejected || 0}.`;
+  $('cloud').replaceChildren(p, q);
+  table('devices', ['Device','State','Last heartbeat','On laptop','Patient now'], s.devices.map(d =>
+    [`${d.device_id} (${d.label})`, [d.state, cls(d.state)], time(d.last_seen) + (Math.abs(d.clock_skew_s) > 60 ? ' · CLOCK WRONG' : ''), d.waiting, d.current_patient]));
+  table('patients', ['Code','Name','Born','Side'], s.patients.map(x => [x.code, x.display_name, x.birth_year, x.affected_side]));
+  table('events', ['Time','Connection','Change','Reason'], s.events.map(e => [time(e.at), e.link, `${e.from_state} to ${e.to_state}`, e.reason]));
+}
+async function send(form, path) {
+  const body = Object.fromEntries(new FormData(form));
+  if (body.birth_year) body.birth_year = Number(body.birth_year);
+  const r = await fetch(path, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('Not saved. Check the fields.');
+  form.reset(); refresh(); return r.json();
+}
+$('patientForm').onsubmit = async e => { e.preventDefault();
+  try { $('patientResult').textContent = 'Registered as ' + (await send(e.target, '/console/api/patients')).code; }
+  catch (x) { $('patientResult').textContent = x.message; } };
+$('deviceForm').onsubmit = async e => { e.preventDefault();
+  try { const d = await send(e.target, '/console/api/devices');
+    $('deviceResult').className = 'note';
+    $('deviceResult').textContent = `Copy these two lines into edge/.env on that laptop now. The key is not shown again.  DEVICE_ID=${d.device_id}  FOG_DEVICE_KEY=${d.key}`; }
+  catch (x) { $('deviceResult').textContent = x.message; } };
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

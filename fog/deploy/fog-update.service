@@ -1,0 +1,10 @@
+# Replace "shane" and the paths with your own user on the fog node.
+[Unit]
+Description=Install the newest telerehab fog release
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=shane
+Environment=KUBECONFIG=/home/shane/.kube/config
+ExecStart=/home/shane/telerehab/fog/scripts/update.sh

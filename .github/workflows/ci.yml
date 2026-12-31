@@ -1,0 +1,42 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix: { part: [edge, fog, cloud] }
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: tester, POSTGRES_DB: test, POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U tester -d test" --health-interval 3s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://tester:test@localhost:5432/test   # used by the fog tests
+      DB_USER: tester                                              # these three by the cloud tests
+      DB_NAME: test
+      DB_PASSWORD: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: "${{ matrix.part }}/requirements*.txt" }
+      - run: pip install -r ${{ matrix.part }}/requirements-dev.txt ruff==0.17.8
+      - run: ruff check ${{ matrix.part }}
+      - run: python -m pytest -q
+        working-directory: ${{ matrix.part }}
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t fog fog
+      - run: for s in auth clinical sync; do docker build --build-arg SERVICE=$s -t $s cloud || exit 1; done
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform init -backend=false && terraform fmt -check && terraform validate
+        working-directory: infra
+      - run: kubectl kustomize fog/k8s > /dev/null

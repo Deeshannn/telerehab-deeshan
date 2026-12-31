@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [namespace.yaml, database.yaml, fog.yaml, backup.yaml]
+images:
+  - name: telerehab-fog
+    newName: ghcr.io/OWNER/telerehab-fog     # replace OWNER with your GitHub name in lower case
+    newTag: RELEASE                          # scripts/update.sh fills this in

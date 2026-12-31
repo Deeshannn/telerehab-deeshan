@@ -1,0 +1,48 @@
+name: fog
+x-app: &app
+  build: .
+  image: telerehab-fog:local
+  restart: unless-stopped
+  depends_on:
+    db: { condition: service_healthy }
+  environment:
+    DATABASE_URL: postgresql://fog:${POSTGRES_PASSWORD}@db:5432/fog
+    HOSPITAL_CODE: ${HOSPITAL_CODE}
+    CONSOLE_PASSWORD: ${CONSOLE_PASSWORD}
+    CLOUD_URL: ${CLOUD_URL:-}
+    CLOUD_FOG_ID: ${CLOUD_FOG_ID:-}
+    CLOUD_KEY: ${CLOUD_KEY:-}
+  extra_hosts: ["host.docker.internal:host-gateway"]   # only for testing with the cloud on the same computer
+  logging: &logs
+    options: { max-size: "10m", max-file: "5" }   # logs must never fill the disk
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fog
+      POSTGRES_DB: fog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fog"]
+      interval: 5s
+      retries: 10
+    logging: *logs
+
+  api:
+    <<: *app
+    ports: ["8443:8443"]
+    volumes: ["./certs:/certs:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request as u; u.urlopen('https://localhost:8443/readyz', context=ssl._create_unverified_context(), timeout=4)"]
+      interval: 10s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+
+volumes:
+  db:

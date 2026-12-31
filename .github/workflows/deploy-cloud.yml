@@ -1,0 +1,22 @@
+name: Deploy cloud
+on:
+  workflow_run: { workflows: [CI], types: [completed], branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read, id-token: write }     # id-token: sign in to AWS without a stored password
+concurrency: deploy-cloud                            # never two deployments at the same time
+
+jobs:
+  deploy:
+    if: >-
+      vars.AWS_ROLE_ARN != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ github.event.workflow_run.head_sha || github.sha }}" }
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+      - run: scripts/deploy-cloud.sh

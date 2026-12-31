@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doctor dashboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Doctor dashboard</h1>
+  <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Sign in</button>
+  <p class="error" role="alert"></p>
+</form>
+<div id="app" hidden>
+  <header><h1>Doctor dashboard</h1><div id="hospitals"></div>
+    <div><span id="who"></span> <button id="logout" class="quiet">Sign out</button></div></header>
+  <div class="columns">
+    <nav aria-label="Patients"><h2>Patients</h2><ul id="patients"></ul></nav>
+    <main id="patient"><p class="soft">Choose a patient on the left. Patients with flagged sessions are listed first.</p></main>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

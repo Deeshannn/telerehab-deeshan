@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arm therapy</title>
+<style>
+  :root { --ink:#14302e; --soft:#54706d; --line:#cfdedb; --bg:#f3f8f7; --main:#0b6e63; --warn:#9a4a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:20px/1.5 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; flex-wrap:wrap; gap:8px 24px; justify-content:space-between; padding:16px 28px;
+           background:#fff; border-bottom:1px solid var(--line); font-size:16px; color:var(--soft); }
+  header b { color:var(--ink); font-size:20px; }
+  main { max-width:980px; margin:0 auto; padding:28px; display:grid; gap:20px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:22px 26px; }
+  h2 { margin:0 0 12px; font-size:24px; }
+  label { display:block; margin-bottom:14px; }
+  select, input, button { font:inherit; padding:12px 16px; border-radius:8px; border:1px solid #8aa5a1; width:100%; }
+  button { background:var(--main); color:#fff; border:0; font-weight:600; cursor:pointer; }
+  button:disabled { background:#9db4b1; cursor:wait; }
+  :focus-visible { outline:3px solid #e2a100; outline-offset:2px; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; }
+  .big { font-size:44px; font-weight:700; line-height:1.1; }
+  .soft { color:var(--soft); font-size:17px; }
+  .message { border-left:6px solid var(--main); padding:4px 0 4px 18px; margin:14px 0; }
+  .message button { width:auto; padding:8px 18px; margin-top:8px; }
+  #error { color:var(--warn); min-height:1.5em; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<header><b>Arm therapy</b><span id="status">Loading…</span></header>
+<main>
+  <section>
+    <h2>Start a session</h2>
+    <div class="row">
+      <label>Patient <select id="patient"></select></label>
+      <label>Exercise <select id="exercise"></select></label>
+      <label>Arm <select id="arm"><option value="right">Right</option><option value="left">Left</option></select></label>
+    </div>
+    <p id="plan" class="soft"></p>
+    <button id="start">Start session</button>
+    <p id="error" role="alert"></p>
+  </section>
+  <section id="messages" hidden><h2>From your doctor</h2><div id="messageList"></div></section>
+  <section id="last" hidden><h2>Your last session</h2><div id="lastBody"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text ?? ''; if (cls) e.className = cls; return e; };
+let state = null, chosen = localStorage.getItem('patient') || '';
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} :
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check what you entered.');
+  return data;
+}
+
+function fill(select, items, value) {
+  const key = JSON.stringify(items);
+  if (select.dataset.key === key) return;      // do not disturb the list while someone uses it
+  select.dataset.key = key;
+  select.replaceChildren(...items.map(i => { const o = el('option', i.text); o.value = i.value; o.disabled = !!i.disabled; return o; }));
+  if (items.some(i => i.value === value)) select.value = value;
+}
+
+function messageText(u) {
+  const b = u.body;
+  if (u.kind === 'message') return b.text;
+  if (u.kind === 'review') return (b.status === 'confirmed' ? 'Your doctor has checked your session. ' :
+    'Your doctor wants to talk about your session. Please ask the staff. ') + (b.comment || '');
+  return `New plan: ${b.reps} repetitions, raise to ${b.target_rom_deg}°. ${b.note || ''}`;
+}
+
+async function refresh() {
+  try {
+    state = await api('/api/state');
+    const fog = { online:'connected', offline:'offline (your work is saved here)', 'not configured':'not set up yet' }[state.fog.state] || state.fog.state;
+    $('status').textContent = `Laptop ${state.device_id} · Hospital server: ${fog} · Waiting to send: ${state.waiting_to_send} · Local AI: ${state.ai}`;
+    fill($('patient'), state.patients.map(p => ({ value:p.code, text:`${p.display_name} (${p.code})` })), chosen);
+    fill($('exercise'), state.exercises.map(e => ({ value:e.id, text:e.name + (e.ready ? '' : ' (coming later)'), disabled:!e.ready })), 'raise_arm');
+    chosen = $('patient').value;
+    const busy = state.running.length > 0;
+    $('start').disabled = busy || !chosen;
+    $('start').textContent = busy ? 'Session running…' : 'Start session';
+    if (chosen) await showPatient();
+  } catch (e) { $('status').textContent = 'The edge app is not answering. ' + e.message; }
+}
+
+async function showPatient() {
+  const p = await api('/api/patients/' + encodeURIComponent(chosen));
+  const plan = p.prescriptions.find(x => x.exercise === $('exercise').value);
+  $('plan').textContent = plan ? `Plan from your doctor: ${plan.reps} repetitions, target ${plan.target_rom_deg}°. ${plan.note}`
+                               : 'No plan from a doctor yet. The standard plan is used: 10 repetitions, target 90°.';
+  const unread = p.updates.filter(u => !u.seen_at);
+  $('messages').hidden = !unread.length;
+  $('messageList').replaceChildren(...unread.map(u => {
+    const box = el('div', '', 'message'), ok = el('button', 'I have read this');
+    ok.onclick = async () => { ok.disabled = true; await api(`/api/updates/${u.update_id}/seen`, {}); refresh(); };
+    box.append(el('div', messageText(u)), ok);
+    return box;
+  }));
+  const s = p.sessions[0];
+  $('last').hidden = !s;
+  if (!s) return;
+  if (s.status !== 'done') {
+    $('lastBody').replaceChildren(el('p', { running:'Recording…', processing:'Writing the summary…', failed:'This session could not be read: ' + s.error }[s.status]));
+    return;
+  }
+  const m = s.result.metrics, row = el('div', '', 'row');
+  for (const [value, text] of [[`${m.correct_reps} / ${m.total_reps}`, 'correct repetitions'], [`${m.best_rom_deg}°`, `best reach (target ${m.target_rom_deg}°)`], [`${m.average_rom_deg}°`, 'average reach']]) {
+    const d = el('div'); d.append(el('div', value, 'big'), el('div', text, 'soft')); row.append(d);
+  }
+  const by = s.result.summary_source === 'template' ? 'Automatic summary.' : 'Summary written by the local AI.';
+  $('lastBody').replaceChildren(row, el('p', s.result.summary), el('p', by + ' Your doctor makes the final decision.', 'soft'));
+}
+
+$('patient').onchange = () => { chosen = $('patient').value; localStorage.setItem('patient', chosen); refresh(); };
+$('exercise').onchange = refresh;
+$('start').onclick = async () => {
+  $('error').textContent = '';
+  try { await api('/api/sessions', { patient_code: chosen, exercise: $('exercise').value, arm: $('arm').value }); }
+  catch (e) { $('error').textContent = e.message; }
+  refresh();
+};
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

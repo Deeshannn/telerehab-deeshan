@@ -1,0 +1,24 @@
+# secrets
+.env
+fog/certs/
+*.tfvars
+# patient data and local files
+edge/data/
+edge/certs/
+*.csv
+*.dump
+# tools
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.terraform/
+node_modules/
+drill-result.json
+
+# macOS and installers
+.DS_Store
+*.dmg
+# terraform state
+*.tfstate
+*.tfstate.*

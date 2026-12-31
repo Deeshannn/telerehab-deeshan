@@ -1,0 +1,16 @@
+# Ubuntu: starts the edge app at boot and restarts it after a crash.
+# Replace "shane" and the paths with your own, then see Phase 2, step 3.8.
+[Unit]
+Description=Telerehab edge app
+After=network.target
+
+[Service]
+User=shane
+WorkingDirectory=/home/shane/telerehab/edge
+ExecStart=/home/shane/telerehab/edge/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+Environment=DISPLAY=:0
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
